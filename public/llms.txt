@@ -1,0 +1,28 @@
+# TAKE A STEP
+
+> TAKE A STEP is a savings app for students and low-income earners in Nigeria. Members save in small amounts using plans such as Small Small, Fixed Plan and Special Plan, keep separate goal funds, and buy airtime and data from the same wallet. Currency: Nigerian naira (NGN).
+
+Replace YOUR-DOMAIN.com with your real domain before you go live.
+
+## What TAKE A STEP offers
+- Savings plans: Small Small (automatic saving), Fixed Plan, Special Plan
+- Goal funds: Education, Rent Fund, My Child Plan, Business or Start-up, Emergency Fund
+- One wallet: add money, withdraw, send money to other members
+- Airtime, data and bill payments from the wallet
+- Records: transaction history, notifications and e-statements
+
+## Who it is for
+Students, traders, drivers, artisans, parents and other low-income earners who want to build a saving habit in small amounts.
+
+## Key pages
+- [Home](https://YOUR-DOMAIN.com/): overview, savings plans, data and airtime, safety, reviews and FAQ
+- [About](https://YOUR-DOMAIN.com/about): who we are, what we offer, how it works, address
+- [Support](https://YOUR-DOMAIN.com/support): help topics and quick answers
+- [Contact](https://YOUR-DOMAIN.com/contact): contact form and details
+- [Privacy Policy](https://YOUR-DOMAIN.com/privacy-policy)
+- [Terms & Conditions](https://YOUR-DOMAIN.com/terms-and-conditions)
+
+## Quick answers
+- What is TAKE A STEP? A savings app for students and low-income earners in Nigeria.
+- Can I buy airtime and data? Yes, from your wallet.
+- Is there a minimum to start? You can start with what you can spare; each plan shows its own rules before you confirm.

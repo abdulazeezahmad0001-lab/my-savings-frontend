@@ -1,0 +1,10 @@
+.pl { display: grid; place-items: center; align-content: center; gap: 16px; text-align: center; animation: pl-in .3s ease both; }
+.pl.is-full { position: fixed; inset: 0; z-index: 300; background: #fff; }
+.pl.is-overlay { position: fixed; inset: 0; z-index: 300; background: rgba(255, 255, 255, .9); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }
+.pl.is-inline { padding: 48px 16px; }
+.pl-gif { display: block; width: min(200px, 46vw); height: auto; mix-blend-mode: multiply; } /* multiply: the GIF's white box disappears on any light background */
+.pl-ring { width: 54px; height: 54px; border-radius: 50%; border: 4px solid #d6eadd; border-top-color: var(--green); animation: pl-spin .8s linear infinite; }
+.pl p { margin: 0; font: 800 .95rem var(--display); color: var(--green); }
+@keyframes pl-in { from { opacity: 0; } }
+@keyframes pl-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .pl-ring { animation-duration: 2s; } }

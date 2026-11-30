@@ -1,0 +1,25 @@
+# Replace YOUR-DOMAIN.com with your real domain before you go live.
+User-agent: *
+Allow: /
+
+# AI search and answer engines (GEO): allowed so they can read and cite this site.
+# Remove a block if you ever want to opt out of that crawler.
+User-agent: GPTBot
+Allow: /
+
+User-agent: OAI-SearchBot
+Allow: /
+
+User-agent: ChatGPT-User
+Allow: /
+
+User-agent: ClaudeBot
+Allow: /
+
+User-agent: PerplexityBot
+Allow: /
+
+User-agent: Google-Extended
+Allow: /
+
+Sitemap: https://YOUR-DOMAIN.com/sitemap.xml

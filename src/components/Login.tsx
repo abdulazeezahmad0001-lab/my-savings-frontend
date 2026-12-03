@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link } from '../router'; // Using your custom router's Link
 import { homePathFor } from '../lib/roles';
+import { API_URL, networkMessage } from '../api';
 
 export default function Login() {
   // State for the 2-step form
@@ -42,10 +43,10 @@ export default function Login() {
     setLoading(true);
 
     try {
-      const response = await fetch('http://localhost:5000/api/auth/login', {
+      const response = await fetch(`${API_URL}/api/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: identifier, password }),
+        body: JSON.stringify({ email: identifier.trim(), password }),
       });
 
       const data = await response.json();
@@ -65,7 +66,7 @@ export default function Login() {
       navigateTo(targetPath);
 
     } catch (err: any) {
-      setError(err.message);
+      setError(err instanceof TypeError ? networkMessage() : err.message);
     } finally {
       setLoading(false);
     }

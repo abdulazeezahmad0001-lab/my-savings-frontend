@@ -2,17 +2,19 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from '../router';
 import Preloader from './Preloader';
-import { 
-  FiWifi, FiPhone, FiTv, FiGift, FiHome, FiUser, FiLogOut, 
-  FiSend, FiPlus, FiBell, FiHelpCircle, FiArrowLeft, FiFileText, FiCreditCard, FiClock
+import { API_URL } from '../api';
+import {
+  FiHome, FiUser, FiLogOut,
+  FiSend, FiPlus, FiBell, FiHelpCircle, FiArrowLeft, FiFileText, FiCreditCard
 } from 'react-icons/fi';
 
 // Import Panels
-import AirtimePanel from './panels/AirtimePanel';
-import SmallSmallPanel from './panels/SmallSmallPanel';
-import FixedPlanPanel from './panels/FixedPlanPanel';
-import EmergencyFundPanel from './panels/EmergencyFundPanel';
-import RentFundPanel from './panels/RentFundPanel';
+import AirtimePanel from '../dashboard/panels/plans/AirtimePanel';
+import SmallSmallPanel from '../dashboard/panels/plans/SmallSmallPanel';
+import FixedPlanPanel from '../dashboard/panels/plans/FixedPlanPanel';
+import EmergencyFundPanel from '../dashboard/panels/plans/EmergencyFundPanel';
+import RentFundPanel from '../dashboard/panels/plans/RentFundPanel';
+
 
 type PanelId = 'airtime' | 'small-small' | 'fixed-plan' | 'emergency-fund' | 'rent-fund' | 'profile' | 'support' | null;
 
@@ -41,7 +43,7 @@ export default function Dashboard() {
     const fetchBalances = async () => {
       try {
         const token = localStorage.getItem('token');
-        const res = await fetch('http://localhost:5000/api/wallet/balance', {
+        const res = await fetch(`${API_URL}/api/wallet/balance`, {
           headers: { Authorization: `Bearer ${token}` }
         });
         if (res.ok) {
@@ -62,7 +64,7 @@ export default function Dashboard() {
     navigate('/login');
   };
 
-  if (loading) return <Preloader show={true} text="Loading your dashboard..." />;
+  if (loading) return <Preloader label="Loading your dashboard..." />;
 
   return (
     <div className="min-h-screen bg-[#f2f7f3] flex font-sans text-[#17251e]">

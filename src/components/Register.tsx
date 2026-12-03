@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Link, useRouter } from '../router';
+import { API_URL, networkMessage } from '../api';
 
 export default function Register() {
   const { navigate } = useRouter();
@@ -19,9 +20,11 @@ export default function Register() {
 
   const generatePassword = () => {
     const chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!@#';
-    let p = '';
-    for (let i = 0; i < 12; i++) p += chars.charAt(Math.floor(Math.random() * chars.length));
+    const bytes = new Uint32Array(12);
+    crypto.getRandomValues(bytes);
+    const p = Array.from(bytes, (b) => chars[b % chars.length]).join('');
     setFormData({ ...formData, password: p, confirmPassword: p });
+    setShowPassword(true); // show it so the user can copy it
   };
 
   const handleRegister = async (e: React.FormEvent) => {
@@ -36,14 +39,14 @@ export default function Register() {
     setLoading(true);
 
     try {
-      const response = await fetch('http://localhost:5000/api/auth/register', {
+      const response = await fetch(`${API_URL}/api/auth/register`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          full_name: formData.full_name,
-          username: formData.username,
-          email: formData.email,
-          phone: formData.phone,
+          full_name: formData.full_name.trim(),
+          username: formData.username.trim(),
+          email: formData.email.trim().toLowerCase(),
+          phone: formData.phone.trim(),
           password: formData.password,
           id_type: idType === 'skip' ? '' : idType,
           bvn: idType === 'bvn' ? formData.bvn : '',
@@ -64,7 +67,7 @@ export default function Register() {
       navigate('/dashboard');
 
     } catch (err: any) {
-      setError(err.message);
+      setError(err instanceof TypeError ? networkMessage() : err.message);
     } finally {
       setLoading(false);
     }
@@ -145,7 +148,7 @@ export default function Register() {
             <div>
               <label className="block text-xs font-bold text-gray-700 mb-1">Password</label>
               <div className="relative">
-                <input type={showPassword ? 'text' : 'password'} name="password" required onChange={handleChange} value={formData.password} className="w-full p-3 rounded-lg border border-gray-300 outline-none focus:border-[#2eaa7b] pr-20" />
+                <input type={showPassword ? 'text' : 'password'} name="password" required minLength={8} onChange={handleChange} value={formData.password} className="w-full p-3 rounded-lg border border-gray-300 outline-none focus:border-[#2eaa7b] pr-20" />
                 <button type="button" onClick={() => setShowPassword(!showPassword)} className="absolute right-12 top-3 text-xs font-bold text-gray-500">Show</button>
                 <button type="button" onClick={generatePassword} className="absolute right-2 top-3 text-xs font-bold text-[#07552f]">Gen</button>
               </div>
@@ -156,7 +159,7 @@ export default function Register() {
               <input type="password" name="confirmPassword" required onChange={handleChange} value={formData.confirmPassword} className="w-full p-3 rounded-lg border border-gray-300 outline-none focus:border-[#2eaa7b]" />
             </div>
 
-            <button type="submit" disabled={loading} className="w-full bg-[#07552f] text-white font-bold py-3 rounded-xl hover:bg-[#043d22] transition mt-4">
+            <button type="submit" disabled={loading} className="w-full bg-[#07552f] text-white font-bold py-3 rounded-xl hover:bg-[#043d22] transition mt-4 disabled:opacity-70 disabled:cursor-not-allowed">
               {loading ? 'Creating Account...' : 'Create Account'}
             </button>
           </form>

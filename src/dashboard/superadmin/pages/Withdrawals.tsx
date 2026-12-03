@@ -52,6 +52,12 @@ export default function WithdrawalsPage({ refreshLive }: PageProps) {
                 <div><dt>Account no.</dt><dd className="mono">{w.account_number}<button type="button" onClick={() => copy(w.account_number)} aria-label="Copy account number"><Icon name="doc" size={13} /></button></dd></div>
                 <div className="full"><dt>Account name</dt><dd>{w.account_name}</dd></div>
               </dl>
+              {w.face && w.face.length > 0 && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, margin: '10px 0 2px' }}>
+                  {w.face.map((f, i) => <img key={i} src={f} alt={`Face check ${i + 1}`} width={52} height={52} style={{ borderRadius: 10, objectFit: 'cover', border: '1px solid #cfd9d2' }} />)}
+                  <small style={{ fontWeight: 700 }}>Face check</small>
+                </div>
+              )}
               <footer>
                 <small title={dTime(w.created_at)}>Requested {ago(w.created_at)}</small>
                 {w.status === 'pending' && (<span className="btns"><button type="button" className="sc-btn ok" onClick={() => setAsk({ w, act: 'approve' })}><Icon name="check" size={15} />Approve</button><button type="button" className="sc-btn danger" onClick={() => setAsk({ w, act: 'reject' })}><Icon name="x" size={15} />Reject</button></span>)}
@@ -65,6 +71,14 @@ export default function WithdrawalsPage({ refreshLive }: PageProps) {
         foot={ask && (<><button type="button" className="sc-btn ghost" onClick={() => setAsk(null)}>Back</button><button type="button" className={cx('sc-btn', ask.act === 'approve' ? 'ok' : 'danger')} disabled={busy === 'wd'} onClick={confirm}>{busy === 'wd' ? 'Working…' : ask.act === 'approve' ? 'Yes, approve' : 'Yes, reject & refund'}</button></>)}>
         {ask && (<div className="sc-ask">
           <div className="sum"><b>{cash(ask.w.amount)}</b><span>to {ask.w.account_name}</span><small>{ask.w.bank_name} · {ask.w.account_number}</small></div>
+          {ask.w.face && ask.w.face.length > 0 && (
+            <div style={{ margin: '12px 0' }}>
+              <div style={{ display: 'flex', justifyContent: 'center', gap: 8 }}>
+                {ask.w.face.map((f, i) => <img key={i} src={f} alt={`Face check ${i + 1}`} width={96} height={96} style={{ borderRadius: 12, objectFit: 'cover', border: '1px solid #cfd9d2' }} />)}
+              </div>
+              <p className="sc-p" style={{ textAlign: 'center' }}><b>Large withdrawal.</b> The member did a face check. Compare these photos with their profile before approving.</p>
+            </div>
+          )}
           {ask.act === 'approve'
             ? <p className="sc-p">Approving tells {ask.w.full_name.split(' ')[0]} the money is on its way to their bank. Make sure you have sent <b>{cash(ask.w.amount)}</b> to the account above first.</p>
             : <p className="sc-p">Rejecting returns <b>{cash(ask.w.amount)}</b> to {ask.w.full_name.split(' ')[0]}’s wallet and sends them a notification. This can’t be undone.</p>}

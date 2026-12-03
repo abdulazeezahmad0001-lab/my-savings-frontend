@@ -33,6 +33,8 @@ export type WdStatus = 'pending' | 'approved' | 'rejected'
 export interface Withdrawal {
   id: number; full_name: string; email?: string; phone?: string; avatar?: string | null
   amount: number; bank_name: string; account_number: string; account_name: string; status: WdStatus; created_at: string
+  /** face-check photos (data URLs) for large withdrawals that are still pending */
+  face?: string[]
 }
 
 /* ─────────── Transactions */

@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { ApiError, USE_MOCK, apiFetch } from '../../../api'
-import { getUser } from '../../../auth'
+import { API_URL, ApiError, USE_MOCK, apiFetch } from '../../../api'
+import { getToken, getUser } from '../../../auth'
 import { useRouter } from '../../../router'
 import { useDashboard } from '../../DashboardContext'
 
@@ -33,11 +33,12 @@ import { useDashboard } from '../../DashboardContext'
 
 const LOGO = '/images/logo.jpg'
 const WD_MIN = 1000 // keep the same as the minimum on your server
+const FACE_MIN = 50_000 // withdrawals of this amount and above need a face check (same as FACE_VERIFY_MIN on your server)
 const QUICK = [5000, 10000, 20000, 50000, 100000]
 const RECENT_KEY = 'tas_wd_recent'
 const reduce = typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
 
-type Stage = 'details' | 'pin' | 'done' | 'forgot'
+type Stage = 'details' | 'face' | 'pin' | 'done' | 'forgot'
 type Boot = 'loading' | 'ready' | 'error' | 'auth'
 type Resolve = 'idle' | 'loading' | 'ok' | 'manual' | 'net'
 type FStep = 'email' | 'otp' | 'done'
@@ -117,13 +118,26 @@ const wdApi = {
       return null
     }
   },
-  async withdraw(p: { amount: number; bank: string; code: string; acc: string; name: string; pin: string }): Promise<{ balance?: number }> {
+  /** sends the 3 face photos; returns a one-time token that unlocks the withdrawal */
+  async faceCheck(frames: string[]): Promise<string> {
+    if (USE_MOCK) { await wait(900); return 'demo-face-token' }
+    const fd = new FormData()
+    for (let i = 0; i < frames.length; i++) fd.append('frames', await (await fetch(frames[i])).blob(), `face${i}.jpg`)
+    const t = getToken()
+    let res: Response
+    try { res = await fetch(API_URL + '/api/withdraw/face', { method: 'POST', body: fd, headers: t ? { Authorization: `Bearer ${t}` } : undefined }) }
+    catch { throw new ApiError('We could not reach the server. Check your connection and try again.') }
+    const data = (await res.json().catch(() => ({}))) as { error?: string; face_token?: string }
+    if (!res.ok || !data.face_token) throw new ApiError(data.error || 'The face check failed. Please try again.', res.status)
+    return data.face_token
+  },
+  async withdraw(p: { amount: number; bank: string; code: string; acc: string; name: string; pin: string; face?: string }): Promise<{ balance?: number }> {
     if (USE_MOCK) {
       await wait(400)
       if (p.pin !== '1234') throw new ApiError('Incorrect PIN. Please try again. (Demo PIN is 1234)', 403)
       return {}
     }
-    return apiFetch<{ balance?: number }>('/api/withdraw', { method: 'POST', body: { amount: p.amount, bank_name: p.bank, bank_code: p.code, account_number: p.acc, account_name: p.name, pin: p.pin } })
+    return apiFetch<{ balance?: number }>('/api/withdraw', { method: 'POST', body: { amount: p.amount, bank_name: p.bank, bank_code: p.code, account_number: p.acc, account_name: p.name, pin: p.pin, face_token: p.face || undefined } })
   },
   async sendCode(email: string): Promise<string> {
     if (USE_MOCK) { await wait(500); return 'Demo mode: use the code 123456.' }
@@ -185,6 +199,96 @@ function CodeInput({ length, value, onChange, masked = false, label, autoFocus =
 }
 
 /* ═══════════════════════════ component */
+/* ─────────────────────────── face check (camera → 3 quick photos) */
+const FACE_STEPS = [
+  { say: 'Look straight at the camera', wait: 1600 },
+  { say: 'Slowly turn your head to the left', wait: 2200 },
+  { say: 'Now slowly turn to the right', wait: 2200 },
+]
+const SNAP = 360
+/** tiny grayscale thumbnail used for the light and movement checks */
+function thumb(c: HTMLCanvasElement): number[] | null {
+  const t = document.createElement('canvas'); t.width = 24; t.height = 24
+  const g = t.getContext('2d'); if (!g) return null
+  g.drawImage(c, 0, 0, 24, 24)
+  const d = g.getImageData(0, 0, 24, 24).data, out: number[] = []
+  for (let i = 0; i < d.length; i += 4) out.push(d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11)
+  return out
+}
+const avg = (a: number[]) => a.reduce((s, v) => s + v, 0) / a.length
+const gap = (a: number[], b: number[]) => a.reduce((s, v, i) => s + Math.abs(v - b[i]), 0) / a.length
+
+function FaceCapture({ busy, onDone, onCancel }: { busy: boolean; onDone: (frames: string[]) => void; onCancel: () => void }) {
+  const vid = useRef<HTMLVideoElement>(null)
+  const media = useRef<MediaStream | null>(null)
+  const alive = useRef(true)
+  const [cam, setCam] = useState<'starting' | 'ready' | 'denied' | 'unsupported'>('starting')
+  const [say, setSay] = useState('')
+  const [running, setRunning] = useState(false)
+  const [note, setNote] = useState('')
+
+  const stop = useCallback(() => { media.current?.getTracks().forEach(t => t.stop()); media.current = null }, [])
+  const start = useCallback(async () => {
+    setCam('starting'); setNote('')
+    if (!navigator.mediaDevices?.getUserMedia) { setCam('unsupported'); return }
+    try {
+      const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 720 }, height: { ideal: 720 } }, audio: false })
+      if (!alive.current) { s.getTracks().forEach(t => t.stop()); return }
+      media.current = s
+      if (vid.current) { vid.current.srcObject = s; await vid.current.play().catch(() => undefined) }
+      setCam('ready')
+    } catch { setCam('denied') }
+  }, [])
+  useEffect(() => { alive.current = true; void start(); return () => { alive.current = false; stop() } }, [start, stop])
+
+  const snap = (): { url: string; px: number[] } | null => {
+    const v = vid.current
+    if (!v || !v.videoWidth) return null
+    const c = document.createElement('canvas'); c.width = SNAP; c.height = SNAP
+    const g = c.getContext('2d'); if (!g) return null
+    const side = Math.min(v.videoWidth, v.videoHeight)
+    g.drawImage(v, (v.videoWidth - side) / 2, (v.videoHeight - side) / 2, side, side, 0, 0, SNAP, SNAP)
+    const px = thumb(c)
+    return px ? { url: c.toDataURL('image/jpeg', 0.7), px } : null
+  }
+
+  const begin = async () => {
+    if (running || busy) return
+    setRunning(true); setNote('')
+    const shots: { url: string; px: number[] }[] = []
+    for (const st of FACE_STEPS) {
+      setSay(st.say); buzz(10)
+      await wait(st.wait)
+      const s = snap()
+      if (!s || !alive.current) { setRunning(false); setSay(''); setNote('The camera stopped. Please try again.'); return }
+      shots.push(s)
+    }
+    setSay(''); setRunning(false)
+    if (avg(shots[0].px) < 35) { setNote('It is too dark here. Move to a brighter place and try again.'); return }
+    if (Math.max(gap(shots[0].px, shots[1].px), gap(shots[0].px, shots[2].px)) < 4) { setNote('We did not see you move. Follow the instructions and turn your head slowly.'); return }
+    stop()
+    onDone(shots.map(x => x.url))
+  }
+
+  return (
+    <div className="wp-face">
+      <div className={`wp-cam${running ? ' live' : ''}`}>
+        <video ref={vid} muted playsInline aria-label="Camera preview" />
+        {say && <span className="wp-say" role="status">{say}</span>}
+      </div>
+      {cam === 'starting' && <p className="wp-camnote">Starting your camera…</p>}
+      {cam === 'denied' && <div className="wp-err" role="alert"><div>Camera access was blocked. Allow the camera for this site in your browser settings, then try again.</div></div>}
+      {cam === 'unsupported' && <div className="wp-err" role="alert"><div>This browser cannot open the camera here. Use a recent Chrome, Safari or Edge on a secure (https) page.</div></div>}
+      {note && <div className="wp-err" role="alert"><div>{note}</div></div>}
+      {cam === 'ready' && !running && !note && <p className="wp-camnote">Face the camera in good light. Keep your face inside the circle.</p>}
+      {cam === 'denied' || cam === 'unsupported'
+        ? <button type="button" className="wp-go" onClick={() => void start()}>Try again</button>
+        : <button type="button" className="wp-go" disabled={cam !== 'ready' || running || busy} onClick={() => void begin()}>{busy ? 'Checking…' : running ? 'Hold on…' : 'Start face check'}</button>}
+      <button type="button" className="wp-link sm" style={{ marginTop: 6 }} onClick={onCancel} disabled={busy}>Cancel</button>
+    </div>
+  )
+}
+
 export default function WithdrawPanel() {
   const { toast, summary, updateBalance, refresh } = useDashboard()
   const { navigate } = useRouter()
@@ -215,6 +319,12 @@ export default function WithdrawPanel() {
   const [pin, setPin] = useState('')
   const [pinErr, setPinErr] = useState('')
   const [shake, setShake] = useState(false)
+
+  /* face check */
+  const [faceToken, setFaceToken] = useState('')
+  const [faceBusy, setFaceBusy] = useState(false)
+  const [faceErr, setFaceErr] = useState('')
+  const [faceTry, setFaceTry] = useState(0)
 
   /* done */
   const [receipt, setReceipt] = useState<Receipt | null>(null)
@@ -290,8 +400,15 @@ export default function WithdrawPanel() {
   const goPin = () => {
     setReviewOpen(false)
     setPending({ amount: fmt(amount), bank, account: acc })
-    setPin(''); setPinErr(''); setStage('pin'); window.scrollTo({ top: 0, behavior: 'smooth' })
+    setPin(''); setPinErr(''); setFaceErr('')
+    setStage(amount >= FACE_MIN && !faceToken ? 'face' : 'pin'); window.scrollTo({ top: 0, behavior: 'smooth' })
   }
+  const submitFace = useCallback(async (frames: string[]) => {
+    setFaceBusy(true); setFaceErr('')
+    try { const tok = await wdApi.faceCheck(frames); setFaceToken(tok); setStage('pin'); buzz(20) }
+    catch (e) { setFaceErr(e instanceof Error ? e.message : 'The face check failed. Please try again.'); setFaceTry(n => n + 1) }
+    finally { setFaceBusy(false) }
+  }, [])
 
   /* ───────── PIN */
   const submitPin = useCallback(async (code: string) => {
@@ -299,7 +416,7 @@ export default function WithdrawPanel() {
     pinBusy.current = true
     setBusy({ title: 'Verifying your PIN…', sub: 'Securing your withdrawal request.' })
     try {
-      const [r] = await Promise.all([wdApi.withdraw({ amount, bank, code: selBank?.code ?? '', acc, name: name.trim(), pin: code }), wait(700)])
+      const [r] = await Promise.all([wdApi.withdraw({ amount, bank, code: selBank?.code ?? '', acc, name: name.trim(), pin: code, face: faceToken }), wait(700)])
       const now = new Date()
       setReceipt({ amount, bank, acc, name: name.trim(), at: stamp(now) })
       updateBalance(typeof r.balance === 'number' ? r.balance : Math.max(0, Math.round((balance - amount) * 100) / 100))
@@ -311,11 +428,12 @@ export default function WithdrawPanel() {
     } catch (e) {
       const status = e instanceof ApiError ? e.status : 0
       const msg = e instanceof Error ? e.message : 'Something went wrong. Please try again.'
-      if (status === 428) { setStage('details'); setErr(msg || 'You have not set a withdrawal PIN yet.'); setNoPin(true) }
+      if (status === 412) { setFaceToken(''); setFaceErr(msg); setFaceTry(n => n + 1); setPin(''); setStage('face') }
+      else if (status === 428) { setStage('details'); setErr(msg || 'You have not set a withdrawal PIN yet.'); setNoPin(true) }
       else if (status === 400 || status === 409 || status === 422) { setStage('details'); setErr(msg); setPin('') }
       else { setPinErr(msg); setPin(''); if (status === 403) { setShake(true); buzz(60); window.setTimeout(() => setShake(false), 500) } }
     } finally { setBusy(null); pinBusy.current = false }
-  }, [amount, bank, selBank?.code, acc, name, recent, balance, updateBalance, refresh])
+  }, [amount, bank, selBank?.code, acc, name, recent, balance, updateBalance, refresh, faceToken])
 
   const pushDigit = useCallback((d: string) => { setPinErr(''); buzz(6); setPin(p => (p.length >= 4 ? p : p + d)) }, [])
   const popDigit = useCallback(() => { buzz(6); setPin(p => p.slice(0, -1)) }, [])
@@ -359,7 +477,7 @@ export default function WithdrawPanel() {
 
   /* ───────── misc */
   const reset = () => {
-    setStage('details'); setAmountStr(''); setBank(''); setAcc(''); setName(''); setResolve('idle'); setErr(''); setNoPin(false); setPin(''); setPinErr(''); setReceipt(null); setPending(null)
+    setStage('details'); setAmountStr(''); setBank(''); setAcc(''); setName(''); setResolve('idle'); setErr(''); setNoPin(false); setPin(''); setPinErr(''); setReceipt(null); setPending(null); setFaceToken(''); setFaceErr('')
     void loadDetails(); window.scrollTo({ top: 0, behavior: 'smooth' })
   }
   const pickRecent = (r: Recent) => { setBank(r.bank); setAcc(r.acc); setName(r.name); setResolve('ok'); setErr(''); resolveSeq.current++; buzz() }
@@ -400,7 +518,7 @@ export default function WithdrawPanel() {
   }
 
   /* ═════════ render */
-  const stepNo = stage === 'details' ? 1 : stage === 'pin' || stage === 'forgot' ? 2 : 3
+  const stepNo = stage === 'details' ? 1 : stage === 'pin' || stage === 'face' || stage === 'forgot' ? 2 : 3
   const dots = [0, 1, 2, 3]
   const amountBad = !!amountStr && (amount < WD_MIN || amount > balance)
 
@@ -421,9 +539,9 @@ export default function WithdrawPanel() {
           </button>
         </div>
         <div className="wp-big">{boot === 'loading' ? <span className="wp-skel" style={{ width: 190, height: 34 }} /> : mask(balance)}</div>
-        <p>Minimum withdrawal is <b>₦{WD_MIN.toLocaleString()}</b>. Money goes to the bank account you enter.</p>
+        <p>Minimum withdrawal is <b>₦{WD_MIN.toLocaleString()}</b>. Money goes to the bank account you enter. Withdrawals of <b>{fmt(FACE_MIN)}</b> and above need a quick face check.</p>
         <div className="wp-steps" aria-label="Withdrawal steps">
-          {['Details', 'PIN', 'Done'].map((s, i) => (
+          {['Details', amount >= FACE_MIN ? 'Verify' : 'PIN', 'Done'].map((s, i) => (
             <span key={s} style={{ display: 'contents' }}>
               <div className={`wp-step${stepNo === i + 1 ? ' on' : stepNo > i + 1 ? ' done' : ''}`}><i>{stepNo > i + 1 ? '✓' : i + 1}</i>{s}</div>
               {i < 2 && <div className={`wp-bar${stepNo > i + 1 ? ' full' : ''}`}><b /></div>}
@@ -516,6 +634,17 @@ export default function WithdrawPanel() {
       )}
 
       {/* ───────── 2 · PIN */}
+      {/* ───────── 2a · face check (big withdrawals only) */}
+      {boot === 'ready' && stage === 'face' && (
+        <section className="wp-card wp-stage wp-center" key="face">
+          <div className="wp-ico"><Ic size={26}><circle cx="12" cy="8" r="4" /><path d="M4 21c0-4 4-6 8-6s8 2 8 6" /></Ic></div>
+          <h2>Quick face check</h2>
+          <p className="wp-sub">For your security, withdrawals of {fmt(FACE_MIN)} and above need a face check. It takes about 6 seconds.</p>
+          {faceErr && <div className="wp-err" role="alert" style={{ textAlign: 'left' }}><Ic size={16}><circle cx="12" cy="12" r="10" /><path d="M12 8v4M12 16h.01" /></Ic><div>{faceErr}</div></div>}
+          <FaceCapture key={faceTry} busy={faceBusy} onDone={frames => void submitFace(frames)} onCancel={() => { setStage('details'); setFaceErr('') }} />
+        </section>
+      )}
+
       {boot === 'ready' && stage === 'pin' && (
         <section className="wp-card wp-stage wp-center" key="pin">
           <div className="wp-ico"><Ic size={26}><rect x="4" y="11" width="16" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></Ic></div>
@@ -744,6 +873,15 @@ const CSS = `
 .wp-err svg,.wp-ok svg{flex:none;margin-top:1px}
 .wp-err .wp-link{color:#b42318}
 .wp-ok{border:1px solid #cfe8d8;background:#e8f5ed;color:#126b3f}
+.wp-face{display:flex;flex-direction:column;align-items:stretch}
+@property --wa{syntax:'<angle>';inherits:false;initial-value:0deg}
+@keyframes wproll{to{--wa:360deg}}
+.wp-cam{position:relative;width:236px;height:236px;margin:6px auto 18px;border-radius:50%;padding:4px;background:conic-gradient(from var(--wa),#07552f,#f4c542,#ffe08a,#0b6840,#07552f);animation:wproll 4s linear infinite}
+.wp-cam.live{animation-duration:1.6s}
+.wp-cam video{width:100%;height:100%;object-fit:cover;border-radius:50%;background:#10231a;transform:scaleX(-1)}
+.wp-say{position:absolute;left:50%;bottom:-8px;transform:translateX(-50%);width:max-content;max-width:100%;padding:8px 14px;border-radius:99px;background:#07552f;color:#fff;font:700 11.5px 'DM Sans',sans-serif;text-align:center;box-shadow:0 8px 18px -8px #07552f99}
+.wp-camnote{margin:0 0 4px;color:var(--muted);font-size:12px;line-height:1.6}
+@media (prefers-reduced-motion:reduce){.wp-cam{animation:none}}
 .wp-go{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:56px;margin-top:20px;border:0;border-radius:16px;background:linear-gradient(135deg,#ffd75e,var(--y));color:#173d28;font:800 14.5px 'DM Sans',sans-serif;box-shadow:0 12px 22px -12px #e0a800;transition:transform .15s,box-shadow .15s}
 .wp-go:hover:not(:disabled){transform:translateY(-1px)}
 .wp-go:active:not(:disabled){transform:scale(.985)}

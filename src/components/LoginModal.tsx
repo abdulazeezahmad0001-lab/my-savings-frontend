@@ -185,7 +185,7 @@ function LoginDialog({ onClose, onSuccess }: { onClose: () => void; onSuccess: (
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: identifier, password }),
       })
-      if (res.status >= 502 && res.status <= 504) throw new TypeError('unreachable')
+      if (res.status >= 502 && res.status <= 504) throw new TypeError(`gateway error ${res.status}`)
       const data = (await res.json().catch(() => ({}))) as LoginResponse
 
       if (!res.ok) throw new Error(data.error || 'Login failed. Please check your details and try again.')
@@ -196,7 +196,8 @@ function LoginDialog({ onClose, onSuccess }: { onClose: () => void; onSuccess: (
     } catch (err) {
       setError(
         err instanceof TypeError
-          ? networkMessage()
+          ? // TEMPORARY DEBUG: the [brackets] show the real cause. Put networkMessage() back after the phone problem is fixed.
+            `We could not reach the server. Check your connection and try again. [${err.name}: ${err.message} | ${LOGIN_ENDPOINT} | Site: ${window.location.origin}]`
           : err instanceof Error
             ? err.message
             : 'Something went wrong. Please try again.',

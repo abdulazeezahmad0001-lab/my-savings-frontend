@@ -66,7 +66,12 @@ export default function Login() {
       navigateTo(targetPath);
 
     } catch (err: any) {
-      setError(err instanceof TypeError ? networkMessage() : err.message);
+      // TEMPORARY DEBUG: shows which address the page uses. Remove after fixing the phone problem.
+      setError(
+        err instanceof TypeError
+          ? `${networkMessage()} [${err.name}: ${err.message} | API: ${API_URL || '(same site)'} | Site: ${window.location.origin}]`
+          : err.message
+      );
     } finally {
       setLoading(false);
     }

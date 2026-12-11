@@ -182,7 +182,10 @@ function LoginDialog({ onClose, onSuccess }: { onClose: () => void; onSuccess: (
     try {
       const res = await fetch(LOGIN_ENDPOINT, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        mode: 'cors',
+        credentials: 'omit', // the app signs in with a token, not cookies, so no credentialed CORS is needed
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify({ email: identifier, password }),
       })
       if (res.status >= 502 && res.status <= 504) throw new TypeError(`gateway error ${res.status}`)
